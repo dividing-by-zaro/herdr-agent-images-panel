@@ -3,10 +3,12 @@
 //
 // Works as a floating window (mod.open) or docked in a layout block. Docked, give it
 // props { "panel": "<layout node id>" } so it only reads transcripts while that node shows.
+// With props { "button": "<layout node id>" } it is instead an Images button that shows
+// and hides that node, for a block after the tab strip in a tab bar's row.
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { exec, hc, focused, agents, theme, props, closeOverlay, readTextFile, appHome, notify, layout, window, watchFolder, openOverlay } from "herdr";
+import { exec, hc, focused, agents, theme, props, closeOverlay, readTextFile, appHome, notify, layout, window, watchFolder, openOverlay, run, shared } from "herdr";
 
 const NARROW = 460;
 function findNode(node, id) {
@@ -30,6 +32,13 @@ const BTN = { bg: "#1f2228", hover: "#2c3038", border: "#ffffff33", fg: "#ffffff
 const GAP = 14;
 const CARD_MIN = 200;
 const abs = (rel) => `${appHome()}/${rel}`;
+
+// Open / Reveal in Finder / Copy path for an image's saved copy (herdr-glass-file-menu, when
+// it's installed). The panel keeps its own copy of each image, so that's the file shown.
+const fileMenu = (im) => (_e, cx) => {
+  cx.stop_propagation();
+  openOverlay({ mod: "herdr-glass-file-menu", kind: "popup", width: 210, height: 103, props: { path: abs(im.rel), on: null } });
+};
 const icon = (name) => svg(`mods/agent-images-panel/${name}.svg`);
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -74,6 +83,11 @@ function iconButton(t, id, name, onClick, tip) {
 
 export default class AgentImages extends View {
   init(_props, cx) {
+    // Button mode reads nothing: it only shows and hides the panel's node.
+    if (props()?.button) {
+      this.buttonMode = true;
+      return;
+    }
     const v = props()?.viewer;
     if (v) {
       this.viewerMode = true;
@@ -121,7 +135,9 @@ export default class AgentImages extends View {
   // The window is about the agent you're looking at: it follows focus between agents
   // and keeps the last one while something else (this window, a shell) has it.
   follow(cx) {
-    const f = focused()?.terminal;
+    // A chat pane (herdr-glass-chat) has no terminal of its own: its agent is the one it shows.
+    const at = focused();
+    const f = at?.terminal ?? (at?.pane ? shared(`chat.head:${at.pane}`)?.term : null);
     if (!f || f === this.target || !agents().some((a) => a.address === f)) return;
     this.stopWatch();
     this.target = f;
@@ -387,6 +403,7 @@ export default class AgentImages extends View {
               .border(1)
               .border_color(hovered ? t.accent : t.border)
               .bg(t.canvas)
+              .on_mouse_down("right", fileMenu(im))
               .child(image(im.rel).size_full())
               // Who and when sit on the picture, in the same solid pills as the copy button.
               .child(h_flex().absolute().top(6).left(6).h(24).px(7).gap(6).items_center().rounded(6)
@@ -544,10 +561,29 @@ export default class AgentImages extends View {
         .child(div().w(1).h(18).mx(4).bg("#ffffff26"))
         .child(btn("ai-close", "x", () => this.dismiss(), "Close  Esc"))))
       .child(h_flex().id("ai-big").flex_1().min_h(0).px(32).pb(32).items_center().justify_center()
+        .on_mouse_down("right", fileMenu(im))
         .child(image(im.rel).size_full().rounded(10)));
   }
 
+  // The Images button, styled like the tab bar's Files and Changes buttons: lit while the
+  // panel shows. It carries the bar's right edge, so it ends 8px from the card's border.
+  toggle(t) {
+    const id = props().button;
+    const node = findNode(layout(), id);
+    const on = Boolean(node && !node.hidden);
+    return h_flex().size_full().pr(8).items_center().justify_end().bg(t.chrome)
+      .child(control(
+        h_flex().id("ai-toggle").h(26).px(8).gap(5).flex_none().items_center().rounded(8)
+          .text_size(12).bg(on ? t.selected : t.chrome).text_color(on ? t.foreground : t.muted)
+          .hover((s) => s.bg(t.hover))
+          .child(icon("image").size(14))
+          .child("Images"),
+        () => run("layout.toggle", { id }),
+      ));
+  }
+
   render(cx) {
+    if (this.buttonMode) return this.toggle(theme());
     if (this.viewerMode) return this.fullscreen(theme());
     this.follow(cx);
     // Changes arrived while hidden: read them now that it shows.
