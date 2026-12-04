@@ -1,0 +1,6 @@
+{
+  "place": "right",
+  "size": 340,
+  "title": "Agent images",
+  "overlay": { "kind": "window", "key": "agent-images-panel", "width": 0.6, "height": 0.7 }
+}
